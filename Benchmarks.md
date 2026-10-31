@@ -25,6 +25,21 @@ reproduces at runtime — it measures and picks the winner itself.
    *low-power always-on* inference (TOPS/W), not for beating a 65W 8-core
    CPU at dense batched GEMM.
 
+## NPU dispatch overhead (int16 GEMV, batch=1)
+
+The dispatch path itself is optimizable. gemv-288², exact vs numpy, Phoenix
+(fw 1.5.5.391, XRT 2.21.75):
+
+| path | ms/op | GOPS | speedup |
+|---|---|---|---|
+| per-call BO alloc + syncs (old `NpuKernel.run`) | 0.479 | 0.35 | 1× |
+| pooled BOs (`run()`) | 0.223 | 0.74 | 2.1× |
+| pipelined, 50 in flight (`run_many()`) | 0.120 | 1.38 | 4.0× |
+
+Per-call `pyxrt.bo()` allocation is the largest cost; syncs are ~free; ~0.12 ms
+is the driver-level floor. Batch=1 stays ~8× behind CPU even at the floor —
+batching→GEMM or fusion remains the NPU's only win path.
+
 ## When to use the NPU anyway
 
 **Power efficiency / CPU offload.** Use `-b npu` explicitly when you want to
