@@ -34,14 +34,14 @@ pooling, so the speed is not bought by a quality loss. The engine's `auto`
 backend *measures* cpu/gpu/npu per machine and serves the winner; see
 `engine/backends.py`.
 
-Two measurement caveats, both honest:
-- the `auto->gpu` bench row is **not** the steady state — bench constructs
-  the backend per size, so it bills three calibration runs into every auto
-  row (see issue #45). The server pays calibration once.
-- the NPU figure above was measured on the healthy stack; the current box
-  has `xrt` 2.25.0 against `xrt-plugin-amdxdna` 2.21.75, which XRT refuses
-  to load (`undefined symbol: _ZN8xrt_core7elf_int18get_partition_size…`).
-  `xdna-npu doctor` reports that as a FAIL with both versions.
+`auto` and `gpu` agree within noise (auto: 2.88 / 1.07 / 0.99 / 0.93).
+Calibration is paid **once** — at construction, visible on stderr
+(`[auto] calibrated: cpu=26.4ms gpu=9.4ms -> gpu`) — and `bench -b all`
+gives every backend its own process, so no row bills another backend's
+startup. What does vary between runs is the first GPU work in a process
+(HIP kernel compilation, clock ramp): rows are not warmup-matched across
+processes, so compare a row to itself across runs, not to a neighbour row
+from another run.
 
 Measured end-to-end by the embedding engine (`engine/`), which `auto` mode
 reproduces at runtime — it measures and picks the winner itself.
