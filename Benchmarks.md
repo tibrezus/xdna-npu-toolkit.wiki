@@ -5,7 +5,7 @@
 > (bf16 vs bf16) shows **CPU bf16 beats the NPU** on this hardware.
 >
 > A later correction superseded the *fastest* column: the Radeon 780M iGPU
-> (gfx1100, reachable from stock torch via HIP — no ROCm install) beats CPU
+> (gfx1103, reachable from stock torch via HIP — no ROCm install) beats CPU
 > bf16 by ~9× on the same model. On XDNA 1 hardware the ordering is
 > **gpu > cpu > npu**, and the NPU's case is power/CPU-offload, not speed.
 
@@ -24,9 +24,14 @@ at 384 texts, batch sizes 1/8/32/64:
 
 | backend | ms/text (b1 / b8 / b32 / b64) |
 |---|---|
-| **gpu** (gfx1100) | 2.96 / 1.08 / 1.01 / **0.99** |
+| **gpu** (gfx1103) | 2.96 / 1.08 / 1.01 / **0.99** |
 | cpu | 14.19 / 9.75 / 9.14 / 9.27 |
 | npu | ~3.03 on a healthy stack; **unavailable** when `xrt` and `xrt-plugin-amdxdna` are an ABI-mismatched pair |
+
+With the opt-in compiled forward (`--compile`, `torch.compile` reduce-overhead),
+the accelerator gets a further **1.6-1.7×** at batch>=8 (0.65 vs 1.04 ms/text at
+64; batch=1 unchanged). Cold compile is ~8.1 s, so it pays off on a server,
+not a one-shot call.
 
 Steady state (batch 64): the accelerator is **~9.4×** over CPU bf16 and
 **~3×** over the NPU. `cos(gpu, cpu) = 0.9998` on Qwen3-0.6B with `last_token`
