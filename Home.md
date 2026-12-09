@@ -10,6 +10,29 @@ with an honest, machine-specific verdict on what's feasible.
 - **[[Embed-Runner]]** — how `xdna-npu embed-run` loads and validates a compiled model.
 - **[[Benchmarks]]** — the honest, same-precision NPU vs CPU verdict.
 
+## Running device work when the host XRT pair is broken
+
+`xrt` and `xrt-plugin-amdxdna` are separate packages; after an `xrt` upgrade the
+two can share the `.2` ABI filename tag while being built against different cores,
+so XRT dlopen-fails the plugin and **no** device can be opened. `xdna-npu doctor`
+reports that as a FAIL naming both versions (existence was never loadability).
+
+The mismatch is user-space, so it does not have to be fixed on the host:
+
+```bash
+./containers/npu-stack/run.sh                       # doctor inside the stack
+./containers/npu-stack/run.sh python -m engine bench -m minilm -b npu
+```
+
+The image owns a consistent core + plugin + `pyxrt` + boost set, pinned by `BUILDINFO`
+build dates — the same *version* from a newer build carries a different boost and
+fails to load, so version matching is not enough. Only the `amdxdna` kernel module
+and `/dev/accel/accel0` stay host-side (the node is world-writable), so no
+privileged container, no `sudo`, no host writes. Measured inside it: `bench -b npu`
+returns 3.21 ms/text at batch 64 — the healthy-stack figure this box could not
+produce for months. The IRON wheels (`mlir_aie`, `llvm-aie`/Peano, `aiecc`) install
+into the same image; a lowering repro additionally needs an mlir-aie checkout mounted.
+
 ## The headline
 
 | Workload | XDNA 1 (Phoenix) | XDNA 2 (Strix) |
