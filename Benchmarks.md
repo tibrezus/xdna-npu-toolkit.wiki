@@ -3,6 +3,11 @@
 > Correction of the earlier "NPU beats CPU 2.7×" claims, which compared
 > NPU-bf16 against CPU-**fp32**. The honest same-precision comparison
 > (bf16 vs bf16) shows **CPU bf16 beats the NPU** on this hardware.
+>
+> A later correction superseded the *fastest* column: the Radeon 780M iGPU
+> (gfx1100, reachable from stock torch via HIP — no ROCm install) beats CPU
+> bf16 by ~9× on the same model. On XDNA 1 hardware the ordering is
+> **gpu > cpu > npu**, and the NPU's case is power/CPU-offload, not speed.
 
 ## The fair comparison (all bf16, batch 64, seq 64, same hardware)
 
@@ -10,6 +15,33 @@
 |---|---|---|---|---|
 | MiniLM-L6-v2 | 2.89 ms/txt | **1.23 ms/txt** | 3.34 | CPU **2.72× faster** |
 | Qwen3-Embedding-0.6B | 89.3 ms/txt | **49.1 ms/txt** | 92.3 | CPU **1.88× faster** |
+
+## The accelerator row (measured, same box, `xdna-embed bench -b all`)
+
+Stock `torch` sees the iGPU as a CUDA device through HIP
+(`AMD Radeon 780M Graphics (11, 0)`), so no ROCm stack is required. MiniLM
+at 384 texts, batch sizes 1/8/32/64:
+
+| backend | ms/text (b1 / b8 / b32 / b64) |
+|---|---|
+| **gpu** (gfx1100) | 2.96 / 1.08 / 1.01 / **0.99** |
+| cpu | 14.19 / 9.75 / 9.14 / 9.27 |
+| npu | ~3.03 on a healthy stack; **unavailable** when `xrt` and `xrt-plugin-amdxdna` are an ABI-mismatched pair |
+
+Steady state (batch 64): the accelerator is **~9.4×** over CPU bf16 and
+**~3×** over the NPU. `cos(gpu, cpu) = 0.9998` on Qwen3-0.6B with `last_token`
+pooling, so the speed is not bought by a quality loss. The engine's `auto`
+backend *measures* cpu/gpu/npu per machine and serves the winner; see
+`engine/backends.py`.
+
+Two measurement caveats, both honest:
+- the `auto->gpu` bench row is **not** the steady state — bench constructs
+  the backend per size, so it bills three calibration runs into every auto
+  row (see issue #45). The server pays calibration once.
+- the NPU figure above was measured on the healthy stack; the current box
+  has `xrt` 2.25.0 against `xrt-plugin-amdxdna` 2.21.75, which XRT refuses
+  to load (`undefined symbol: _ZN8xrt_core7elf_int18get_partition_size…`).
+  `xdna-npu doctor` reports that as a FAIL with both versions.
 
 Measured end-to-end by the embedding engine (`engine/`), which `auto` mode
 reproduces at runtime — it measures and picks the winner itself.
