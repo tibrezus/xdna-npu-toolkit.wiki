@@ -63,5 +63,7 @@ open AIE overlay compiler to rebuild them for Phoenix. Full analysis:
 
 ## See also
 
+- Qwen3 GEMM kernels: verified correct on hardware, and **not rebuildable** —
+  [[Qwen-Kernels]]
 - Issues track every step of the investigation: https://github.com/tibrezus/xdna-npu-toolkit/issues
 - The companion LLM analysis: https://github.com/tibrezus/FastFlowLM

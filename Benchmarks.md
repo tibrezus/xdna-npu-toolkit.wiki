@@ -56,7 +56,8 @@ reproduces at runtime — it measures and picks the winner itself.
 1. **Zen 4 has native bf16 support** (AVX-512 BF16 / AMX); torch's oneDNN
    bf16 GEMM kernels hit a large fraction of the 8 cores' bf16 throughput.
 2. **No host↔device tax.** CPU runs fully fused in-place; the NPU path pays
-   ~112 dispatches/forward (Qwen), torch↔numpy conversions at every Linear,
+   ~112 dispatches/forward (Qwen; see [[Qwen-Kernels]] for the four GEMM shapes),
+   torch↔numpy conversions at every Linear,
    and ~2s of CPU glue (fp32 attention, RoPE, rmsnorm).
 3. **NPU1 (Phoenix) is ~10 TOPS, 4 AIE columns** — silicon sized for
    *low-power always-on* inference (TOPS/W), not for beating a 65W 8-core
