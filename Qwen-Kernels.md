@@ -48,28 +48,41 @@ GEMM level — measured identical quality at M=512 / 1024 / 4096. The dangerous 
 is a kernel compiled for a **smaller** M than the data (rows silently skipped), which
 `serve/qwen_backend.py`'s `assert M == self.M` exists to stop.
 
-## Do not expect to rebuild them
+## Rebuilding them (recovered -- see build_qwen_gemms.sh)
 
-Nothing in the repo, and nothing on the host, records how these artifacts were
-produced — no build script, no log, no matching `.mlir`/`.prj`. Under
-`mlir_aie==1.3.2` + the current `llvm-aie` nightly, the `single_core` design (both
-`placed` and IRON variants) fails lowering at the tiles above:
+The invocation was recovered from the artifacts, not from memory: a surviving
+`whole_array/build/` in the mlir-aie tree holds
+`final_4096x3072x1024_64x64x32_4c.{xclbin,insts.txt}` **byte-identical (sha256)** to the
+published `down.{xclbin,insts.txt}`. It is scripted at `iron/designs/build_qwen_gemms.sh`.
+
+The parameter that makes lowering succeed is **`n_aie_cols`**. The `dma_bd` gate is on
+the column-tile count **per AIE column**: `N/n/n_aie_cols <= 64`. Wide `gate_up`
+(N=6144, n=32) is 192 tiles on one column -> `aie.dma_bd Size 3 exceeds [1:64]`; split
+across four columns -> 48, which passes. `whole_array` defaults `n_aie_cols?=4`;
+`single_core` has no such variable and runs one column, which is why every
+`single_core` sweep below fails:
 
 ```
-M4096 K1024 N6144 m64  k64 n32  -> aie.dma_bd  Size 3 exceeds [1:64]
-M4096 K1024 N6144 m128 k64 n32  -> aie.dma_bd  Size 3 exceeds [1:64]
-M4096 K1024 N6144 m32  k32 n96  -> aie.dma_bd  Size 1 exceeds [0:1023]
-M4096 K1024 N6144 m128 k64 n96  -> aie.tile    allocated buffers exceeded available memory
+M4096 K1024 N6144 m64  k64 n32  -> aie.dma_bd  Size 3 exceeds [1:64]   (single_core)
+M4096 K1024 N6144 m128 k64 n32 -> aie.dma_bd  Size 3 exceeds [1:64]   (single_core)
 ```
 
-The first gate fires on `<size = 192, stride = 0>`, and **192 = N/n** — the *column*-tile
-count. So the deciding parameter is `n`, not `m`; the earlier note blaming `m=128` on
-"wide N" is wrong and has been corrected in both the kernels README and
-`serve/qwen_backend.py` (PR #55, issue #28).
+Recovered recipe: design `whole_array`, `use_iron=1`, `n_aie_cols=4`, `m/k/n` =
+**128x64x32** for `qkv`/`o` and **64x64x32** for `gate_up`/`down` -- the `m` split is
+confirmed by the insts arithmetic (`insts = 16 + 322*tiles`, tiles = M/m: 10320 B vs
+20624 B), not inferred. `down` reproduces byte-for-byte; the other three build and pass
+correctness but differ by sha256 because the published set used an older `llvm-aie`
+nightly (xclbin payloads embed toolchain build ids). Rebuilt set on device (M=4096):
 
-Two lowering gates sit in series and no parameter set found passes both. Until provenance
-is recovered, **the published artifacts are the supported way to use the Qwen path.**
-Anyone wanting a rebuild should supply the original invocation or the source `.mlir`.
+```
+  qkv      K1024 N4096 cos=0.999360 rel/K=3.06e-05  106.5 ms   322.6 GOP/s
+  o        K2048 N1024 cos=0.998338 rel/K=3.00e-05   14.2 ms  1211.7 GOP/s
+  gate_up  K1024 N6144 cos=0.999349 rel/K=3.06e-05   46.1 ms  1118.9 GOP/s
+  down     K3072 N1024 cos=0.996396 rel/K=2.98e-05   23.0 ms  1122.6 GOP/s
+```
+
+Caveat: `qkv` here runs ~3.5x slower than the other three (322.6 vs 1118.9 GOP/s). Unresolved
+-- measure the published kernel against a rebuild before swapping qkv in.
 
 ## Running them
 
