@@ -6,27 +6,53 @@ vendored tree `~/source/NPU/iron/mlir-aie/v132`.
 
 Full detail: [`iron/results/npu-capability-coverage.md`](https://github.com/tibrezus/xdna-npu-toolkit/blob/main/iron/results/npu-capability-coverage.md). This page is the summary, plus the three claims it corrects.
 
-## 1. Vector ops are available on XDNA1 — not just GEMM
+## 1. Vector ops on XDNA1 — narrower than first believed
 
-The open tree's `programming_examples/ml/` ships **rmsnorm, layernorm, rope, swiglu,
-gelu, silu, softmax**, every one declaring `NPU1()` — our device. All seven compile
-and run on hardware here.
+The open tree's `programming_examples/ml/` ships rmsnorm, layernorm, rope, swiglu,
+gelu, silu, softmax. An earlier version of this page said "all seven compile and
+run on hardware". **That was wrong** and is corrected below: the check that was
+run is each example's `.py`, which only *resolves MLIR* — it never compiles the
+kernel object, never produces an xclbin, never touches the device.
 
-**Availability, not correctness.** Those upstream examples do not self-verify: no
-comparison against a reference anywhere in `rmsnorm.py` / `rope.py` / `swiglu.py`
-(the `print()` emits runtime/trace info, not a cosine). So we know the lowering
-succeeds and the kernel executes; we do **not** know the output matches a
-reference. Any adoption needs its own numerical check at our shapes —
-[#76](https://github.com/tibrezus/xdna-npu-toolkit/issues/76).
+Compiling the kernels for AIE2 (`make devicename=npu build/<kernel>.o`), then
+building an xclbin and driving it from pyxrt:
 
-Why this matters: `serve/qwen_forward.py` implements `rmsnorm`, `_rope_cos_sin`,
-`apply_rope` in torch because we had concluded such kernels needed AMD's licensed
-Early Access tooling. They do not.
+| op | AIE2 kernel object | xclbin built | ran on device | numerically checked |
+|---|---|---|---|---|
+| **rope** | compiles | yes | **yes** | **cos = 0.99999022** vs its own interleaved formula at θ=1e6 |
+| **silu** | compiles | yes | **yes** | **cos = 0.99999666** vs `x·sigmoid(x)` |
+| gelu / softmax / swiglu | object compiles | not driven end-to-end | — |
+| **layernorm** | object compiles | **link fails**: `ld.lld: error: undefined symbol: sqrtf` | — |
+| **rmsnorm** | **does not compile for AIE2** (`aie::accum<__acc32,16>::operator=` — no matching overload) | — | — |
 
-Still not available as tested: GEMM fused with an eltwise op — `aie.mm` + `aie.add`
-(bias) and `aie.mm` + `aie.max` (ReLU) both return **4203** ("no available kernel"),
-while the eltwise ops alone and the GEMM alone lower fine. That, not "no fusions",
-is the open question for attention masking and final-norm fusion.
+**rope: correct, but not drop-in.** The kernel rotates **even/odd interleaved
+pairs**; `serve/qwen_forward.py:apply_rope` rotates **half-split**. Measured against
+Qwen's layout: **cos = 0.579**. Adopting it needs a permutation on the 28×2 q/k
+tensors — comparable in cost to the 456 ms it would save.
+
+**The norm kernels take no weight tensor at all.** Signatures are
+`rms_norm(input, output, cols)` / `layer_norm(input, output, cols)` with
+`gamma = 1.0f`, `beta = 0.0f` hardcoded. Qwen's norms are **affine** (measured:
+`layers.0.post_attention_layernorm.weight` spans −1.49…1.07, 56 norm tensors), so
+even a successful build would compute the wrong operation. Getting a usable RMSNorm
+means **writing** an AIE2 kernel (or folding the weight into the adjacent GEMM).
+
+So on this box: **rope and silu are real and verified**; the norm ops Qwen needs
+most (rmsnorm, 750 ms/forward) have **no as-shipped AIE2 path**.
+
+`aie.mm` fused with `aie.add` (bias) or `aie.max` (ReLU) returns **4203**
+("no available kernel"), while the eltwise ops alone and the GEMM alone lower fine.
+**But that is not "no fusion" — the question is answered.**
+`programming_examples/ml/conv2d_fused_relu` (`VPATH := aie_kernels/aie2`) compiles
+and **builds `final.xclbin` (11145 B) for AIE2** on this box, and inside
+`aie_kernels/aie2/conv2dk1.cc` the convolution and ReLU live in **one kernel body**
+via `acc.mac(in_a, in_b)` accumulation written in C++ — not requested as
+`aie.mm() + aie.max()` in the dialect. So the toolchain refuses **dialect-level**
+fusion while **hand-written kernel-source** fusion is the supported route. That is
+the path a fused attention (mask + softmax + V-mix) would have to take, and it is
+a bigger commitment than picking a kernel off a shelf. (Caveat kept: that example's
+own `test.py` run failed in this container on an API detail, so fusion *correctness*
+is argued from kernel source + upstream intent, not re-measured here.)
 
 ## 2. There is no 4-context limit
 
