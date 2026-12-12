@@ -81,8 +81,36 @@ nightly (xclbin payloads embed toolchain build ids). Rebuilt set on device (M=40
   down     K3072 N1024 cos=0.996396 rel/K=2.98e-05   23.0 ms  1122.6 GOP/s
 ```
 
-Caveat: `qkv` here runs ~3.5x slower than the other three (322.6 vs 1118.9 GOP/s). Unresolved
--- measure the published kernel against a rebuild before swapping qkv in.
+NPU timings drift between sessions, so cross-run comparisons are meaningless (my first
+"qkv is 3.5x slower" claim was exactly that error). Interleaved head-to-head, one kernel
+per round, best-of-6: published 94.7 ms vs rebuilt(m=128) 93.5 ms -- within noise. And
+correctness in the real 28-layer forward, swapping only the rebuilt qkv via
+`XDNA_QWEN_ROOT`: embeddings are **bit-identical** to the published-qkv run. The rebuilt
+qkv is interchangeable.
+
+### End-to-end: the 0.80 is measured accumulation, not a bad GEMM
+
+Residual hidden state compared (NPU kernels vs an fp32 matmul reference through the
+same numpy/torch glue, batch padded to the compiled M=4096) at increasing depth:
+
+```
+ layers kept   mean cos(h_npu, h_fp32ref)
+     1         0.99378
+     2         0.98944
+     4         0.97844
+     8         0.96035
+    14         0.92430
+    28         0.79616   (min over texts 0.73164)
+```
+
+Smooth and monotone -- no cliff at any layer -- so bf16 error compounds through 28
+residual additions. Retrieval survives it: cross-backend top-1 is **8/8 in both
+directions**, and the NPU's cross-text similarity (mean 0.42, max 0.61 over 8 texts)
+stays clearly below self-similarity (1.0). The drift moves the scale, not the ordering.
+
+**Measurement rule for this page:** never compare NPU wall times across separate runs
+-- the same configuration re-ran at 9515 ms and 7776 ms (22% drift). Interleave
+kernels within one run, or do not compare them.
 
 ## Running them
 
