@@ -65,5 +65,7 @@ open AIE overlay compiler to rebuild them for Phoenix. Full analysis:
 
 - Qwen3 GEMM kernels: verified correct on hardware, and the build invocation is **recovered** —
   [[Qwen-Kernels]]
+- What this NPU can actually do (vector ops, dtype matrix, hw_context capacity):
+  [[Capability]] — measured, and it corrects three claims the repo used to make.
 - Issues track every step of the investigation: https://github.com/tibrezus/xdna-npu-toolkit/issues
 - The companion LLM analysis: https://github.com/tibrezus/FastFlowLM

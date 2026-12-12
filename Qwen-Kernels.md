@@ -9,7 +9,10 @@ The NPU path for `qwen3-0.6b` uses four fused bf16 GEMMs, loaded by
   o       2048 -> 1024   (m=128 tile)
   gate_up 1024 -> 6144   (m=64 tile)
   down    3072 -> 1024   (m=64 tile)
-M = 4096 (batch 64 x seq 64). Four shapes is the amdxdna 4-context limit.
+M = 4096 (batch 64 x seq 64). Four shapes is a design choice, not a driver limit:
+this box holds 24 distinct xclbins / 96 `hw_context` objects at once (measured).
+amdxdna **serialises kernel execution** instead — four GEMMs enqueued together
+wait 102.6 ms, the same four run one at a time 103.8 ms. See [[Capability]].
 ```
 
 ## Correctness, measured on hardware (2026-12-11, container NPU stack)
