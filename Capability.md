@@ -100,6 +100,29 @@ kernel object **`mm_<m>x<k>x<n>.o` with no dtype in it**, so a `make` at a new
 dtype silently relinks the previous dtype's object. `make clean` per dtype is
 mandatory.
 
+## 4. Cost split of the real 28-layer Qwen forward
+
+Availability is only half the question — is the missing glue worth buying?
+Measured, one forward at batch 64 / seq 64 (5084 ms wall, 79.4 ms/text):
+
+| component | ms | share |
+|---|---|---|
+| device — 112 GEMM calls, 29.6 ms each | 3314 | 65.2 % |
+| `rmsnorm` (113 calls) | 750 | 14.8 % |
+| `apply_rope` (56 calls) | 456 | 9.0 % |
+| host fp32 attention matmul + permute/repeat + mask | 474 | 9.3 % |
+| `silu` (28) / `softmax` / bf16↔numpy crossings | 90 | 1.8 % |
+
+* **rmsnorm + rope = 1.21 s of 5.08 s (~24 %)** — in exactly the two ops with
+  native `NPU1()` kernels. Worth attempting, pending the numerical check.
+* The **host fp32 attention** is 15.0 GMAC per forward on CPU, where ~590 GOP/s
+  bf16 is available on the NPU. A fused attention is the real prize — and the
+  piece the toolchain answers 4203 to (see §3 of the repo file).
+
+Method: device time timed at the single runner every GEMM passes through; glue
+timed by wrapping the functions the real `forward()` calls. Shares from **one**
+run — ratios trustworthy, absolute ms not comparable across runs.
+
 ## Reproduction
 
 ```bash
