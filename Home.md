@@ -67,5 +67,6 @@ open AIE overlay compiler to rebuild them for Phoenix. Full analysis:
   [[Qwen-Kernels]]
 - What this NPU can actually do (vector ops, dtype matrix, hw_context capacity):
   [[Capability]] — measured, and it has corrected several of this repo's own claims, twice (including one of mine).
+- [[Architecture-and-Coupling]] — how the two packages are split, which trees are frozen, and the one seam into them (ADRs live in the repo).
 - Issues track every step of the investigation: https://github.com/tibrezus/xdna-npu-toolkit/issues
 - The companion LLM analysis: https://github.com/tibrezus/FastFlowLM
